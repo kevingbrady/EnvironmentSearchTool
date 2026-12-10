@@ -1,3 +1,3 @@
 .venv/
 uv.lock
-data/nist_publications
+database/nist_publications

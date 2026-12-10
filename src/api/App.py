@@ -3,11 +3,14 @@ from fastapi import FastAPI, Query, HTTPException, status, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pymongo import AsyncMongoClient
 from beanie import init_beanie
-from src.Settings import Settings
-from typing import List, Optional
+from src.api.Settings import Settings
+from typing import List
 from bson import ObjectId
 from pydantic import BaseModel, Field
 from beanie import Document
+from datetime import datetime
+
+import re
 
 settings = Settings()
 
@@ -16,24 +19,23 @@ class Standard(Document):
     title: str
     abstract: str
     authors: List[str]
-    keywords: List[str]
     nist_page_url: str
-    local_pdf_path: str
-    publication_date: str
-    downloaded: bool
+    pdf_download_link: str
+    publication_date: datetime
+    content_hash: str
 
     class Settings:
         name = settings.collection_name
 
 class StandardValidator(BaseModel):
+    doc_key: str = Field(..., min_length=1, max_length=100)
     title: str = Field(..., min_length=1, max_length=100)
     abstract: str = Field(..., min_length=1, max_length=1000)
     authors: List[str] = Field(..., min_length=1, max_length=100)
-    keywords: List[str] = Field(..., min_length=1, max_length=100)
     nist_page_url: str = Field(..., min_length=1, max_length=100)
-    local_pdf_path: str = Field(..., min_length=1, max_length=100)
-    publication_date: str = Field(..., min_length=1, max_length=100)
-    downloaded: bool = Field(..., min_length=1, max_length=100)
+    pdf_download_link: str = Field(..., min_length=1, max_length=100)
+    publication_date: datetime = Field(..., min_length=1, max_length=100)
+    content_hash: str = Field(..., min_length=1, max_length=100)
 
 @asynccontextmanager
 async def lifespan(instance: FastAPI):
@@ -44,16 +46,16 @@ async def lifespan(instance: FastAPI):
         document_models=[Standard]
     )
 
-    await settings.load_database_from_json()
+    #await settings.load_database_from_json()
     yield
-    client.close()
+    await client.close()
 
 
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -75,28 +77,51 @@ async def favicon():
 # --- CREATE ---
 @app.post("/api/items", response_model=Standard, status_code=status.HTTP_201_CREATED)
 async def create_item(payload: StandardValidator):
-    new_entry = Standard(title=payload.title, abstract=payload.abstract, authors=payload.authors,
-                         keywords=payload.keywords)
+    new_entry = Standard(
+        title=payload.title,
+        abstract=payload.abstract,
+        authors=payload.authors,
+        publication_date=payload.publication_date,
+        doc_key=payload.doc_key,
+        nist_page_url=payload.nist_page_url,
+        pdf_download_link=payload.pdf_download_link,
+        content_hash=payload.content_hash
+    )
     await new_entry.insert()
     return new_entry
 
 
 # --- READ (ALL/SEARCH) ---
 @app.get("/api/search", response_model=List[Standard])
-async def search_items(q: str = Query(..., min_length=1)):
-    search_terms = [word.strip().lower() for word in q.split(",") if word.strip()]
+async def search_items(q: str = Query(..., min_length=1), limit: int = Query(50, ge=1, le=200)):
+    search_terms = [re.escape(word.strip()) for word in q.split(",")]
 
     match_conditions = []
+    score_additions = []
 
     for word in search_terms:
         match_conditions.extend([
-            {"title": {"$regex": word, "$options": "i"}},
-            {"abstract": {"$regex": word, "$options": "i"}},
-            {"keywords": {"$regex": word, "$options": "i"}},
+            {"doc_key": {"$regex": word, "$options": "ims"}},
+            {"title": {"$regex": word, "$options": "ims"}},
+            {"abstract": {"$regex": word, "$options": "ims"}},
+            {"authors": {"$regex": word, "$options": "ims"}}
         ])
 
-    score_additions = []
-    for word in search_terms:
+        # Document key name (5 points) - Bulletproofed with $ifNull
+        score_additions.append({
+            "$cond": [
+                {
+                    "$regexMatch": {
+                        "input": {"$ifNull": ["$doc_key", ""]},
+                        "regex": word,
+                        "options": "ims"
+                    }
+                },
+                5,
+                0
+            ]
+        })
+
         # Title priority check (3 points) - Bulletproofed with $ifNull
         score_additions.append({
             "$cond": [
@@ -104,7 +129,7 @@ async def search_items(q: str = Query(..., min_length=1)):
                     "$regexMatch": {
                         "input": {"$ifNull": ["$title", ""]},
                         "regex": word,
-                        "options": "i"
+                        "options": "ims"
                     }
                 },
                 3,
@@ -119,7 +144,7 @@ async def search_items(q: str = Query(..., min_length=1)):
                     "$regexMatch": {
                         "input": {"$ifNull": ["$abstract", ""]},
                         "regex": word,
-                        "options": "i"
+                        "options": "ims"
                     }
                 },
                 2,
@@ -139,36 +164,13 @@ async def search_items(q: str = Query(..., min_length=1)):
                                 "$regexMatch": {
                                     "input": {"$ifNull": ["$$author", ""]},
                                     "regex": word,
-                                    "options": "i"
+                                    "options": "ims"
                                 }
                             }
                         }
                     }
                 },
                 2,
-                0
-            ]
-        })
-
-        # Keywords array match (1 point) - Bulletproofed with $ifNull
-        score_additions.append({
-            "$cond": [
-                {
-                    "$anyElementTrue": {
-                        "$map": {
-                            "input": {"$ifNull": ["$keywords", []]},
-                            "as": "kw",
-                            "in": {
-                                "$regexMatch": {
-                                    "input": {"$ifNull": ["$$kw", ""]},
-                                    "regex": word,
-                                    "options": "i"
-                                }
-                            }
-                        }
-                    }
-                },
-                1,
                 0
             ]
         })
@@ -181,6 +183,7 @@ async def search_items(q: str = Query(..., min_length=1)):
             }
         },
         {"$sort": {"search_score": -1}},
+        {"$limit": limit}
     ]
 
 
