@@ -1,3 +1,7 @@
 .venv/
 uv.lock
-database/nist_publications
+src/frontend/dist
+src/frontend/node_modules
+src/frontend/package-lock.json
+src/frontend/*.log
+

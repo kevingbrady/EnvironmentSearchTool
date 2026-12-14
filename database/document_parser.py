@@ -13,7 +13,7 @@ from io import BytesIO
 from bs4 import BeautifulSoup
 from docling.datamodel.base_models import DocumentStream
 from docling_core.types.doc import DocItemLabel, TableItem, TextItem
-from data.utils import get_content_hash
+from database.utils import get_content_hash
 
 logging.getLogger("docling_ibm_models").setLevel(logging.ERROR)
 
@@ -228,8 +228,7 @@ def fetch_csrc_publications_links():
     )
 
     #SEARCH_URL = f"{BASE_URL}/publications/search"
-    SEARCH_URL = f"{BASE_URL}/publications/search?sortBy-lg=relevance&viewMode-lg=brief&ipp-lg=50&status-lg=Final&series-lg=FIPS%2CSP%2CIR%2CCSWP%2CTN%2CVTS%2CAI%2CGCR%2CProject+Description%2CITL+Bulletin%2CJournal+Article%2CConference+Paper%2CBook%2CBook+Section%2COther&topicsMatch-lg=ANY&controlsMatch-lg=ANY"
-
+    SEARCH_URL = f"{BASE_URL}/publications/search?sortBy-lg=relevance&viewMode-lg=brief&ipp-lg=50&status-lg=Final&series-lg=FIPS%2CSP%2CIR%2CCSWP%2CTN%2CVTS%2CAI%2CGCR&topicsMatch-lg=ANY&controlsMatch-lg=ANY"
     params = {
         "sortBy-lg": "releasedate DESC",
         "viewMode-lg": "brief",

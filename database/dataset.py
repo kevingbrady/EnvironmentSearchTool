@@ -39,7 +39,8 @@ if __name__ == '__main__':
     ) as pool:
 
         for entry in csrc_links:
-            futures.append(pool.submit(process_publication, entry))
+            if publications.find_one({"nist_page_url": entry}) is None:
+                futures.append(pool.submit(process_publication, entry))
 
         for idx, future in enumerate(as_completed(futures)):
             pub_doc, chunks_docs, table_docs = future.result()

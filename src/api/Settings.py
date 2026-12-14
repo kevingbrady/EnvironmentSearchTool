@@ -1,9 +1,6 @@
 from pydantic_settings import BaseSettings
-from pymongo import AsyncMongoClient
-from pathlib import Path
-from typing import List, Any
+from typing import Any
 import os
-import json
 
 class Settings(BaseSettings):
     mongodb_uri: str = os.getenv('MONGODB_URI', "mongodb://localhost:27017")
