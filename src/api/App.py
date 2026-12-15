@@ -41,7 +41,7 @@ class DocumentOut(BaseModel):
     nist_page_url: str
     pdf_download_link: str
     publication_date: datetime
-    content_hash: str
+    content_hash: str | None
 
     @classmethod
     def from_doc(cls, doc: Document) -> "DocumentOut":
